@@ -1,16 +1,31 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from secure import ContentSecurityPolicy, Secure
 
-from .routes import auth
+from .core.config import get_settings
+from .db.base import Base
+from .db.session import engine
+from .models import User
+from .routes import auth, contracts, organizations
 
-app = FastAPI(title="my api")
+settings = get_settings()
 
-origins = ["http://localhost:3000"]
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    yield
+    await engine.dispose()
+
+
+app = FastAPI(title="Analisador de Contratos", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -34,7 +49,6 @@ csp_docs = (
     .worker_src("'self'", "blob:")
 )
 
-
 secure_docs = Secure(csp=csp_docs)
 
 
@@ -48,8 +62,10 @@ async def apply_headers(request: Request, call_next):
 
 
 app.include_router(auth.router, prefix="/api/v1")
+app.include_router(organizations.router, prefix="/api/v1")
+app.include_router(contracts.router, prefix="/api/v1")
 
 
-@app.get("/health")
-def health():
+@app.get("/health/live")
+def health_live():
     return {"status": "ok"}
