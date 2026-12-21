@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 backend/.env
 backend/backend.db
+backend/storage/
 
 # Node.js
 node_modules/

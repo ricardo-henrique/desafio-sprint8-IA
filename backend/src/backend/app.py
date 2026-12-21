@@ -8,7 +8,7 @@ from .core.config import get_settings
 from .db.base import Base
 from .db.session import engine
 from .models import User
-from .routes import auth, contracts, organizations
+from .routes import auth, contracts, documents, organizations
 
 settings = get_settings()
 
@@ -64,6 +64,7 @@ async def apply_headers(request: Request, call_next):
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(organizations.router, prefix="/api/v1")
 app.include_router(contracts.router, prefix="/api/v1")
+app.include_router(documents.router, prefix="/api/v1")
 
 
 @app.get("/health/live")
