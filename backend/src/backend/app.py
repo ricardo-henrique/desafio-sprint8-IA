@@ -8,7 +8,7 @@ from .core.config import get_settings
 from .db.base import Base
 from .db.session import engine
 from .models import User
-from .routes import auth, contracts, documents, organizations
+from .routes import auth, contracts, documents, knowledge, organizations
 
 settings = get_settings()
 
@@ -65,6 +65,7 @@ app.include_router(auth.router, prefix="/api/v1")
 app.include_router(organizations.router, prefix="/api/v1")
 app.include_router(contracts.router, prefix="/api/v1")
 app.include_router(documents.router, prefix="/api/v1")
+app.include_router(knowledge.router, prefix="/api/v1")
 
 
 @app.get("/health/live")
