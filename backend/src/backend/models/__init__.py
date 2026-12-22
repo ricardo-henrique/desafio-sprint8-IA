@@ -16,6 +16,7 @@ from .legal_knowledge import (
     KnowledgeVersion,
 )
 from .organization import Membership, MembershipRole, Organization
+from .processing_job import JobStatus, ProcessingJob
 from .user import User
 
 __all__ = [
@@ -35,7 +36,9 @@ __all__ = [
     "KnowledgeDocumentStatus",
     "KnowledgeVersion",
     "Membership",
+    "JobStatus",
     "MembershipRole",
+    "ProcessingJob",
     "Organization",
     "User",
 ]

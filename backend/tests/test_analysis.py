@@ -54,7 +54,7 @@ def test_contract_content_cannot_close_prompt_data_block() -> None:
     assert prompt.count("<contract_data>") == 1
 
 
-def test_analysis_returns_inconclusive_without_gemini_key() -> None:
+def test_analysis_is_enqueued_before_processing() -> None:
     with TestClient(app) as client:
         headers = register_login(client)
         organization = client.post(
@@ -93,10 +93,18 @@ def test_analysis_returns_inconclusive_without_gemini_key() -> None:
             f"/api/v1/organizations/{organization_id}/contracts/{contract_id}/analyses",
             headers=headers,
         )
+        analysis_id = analysis.json()["id"]
+        jobs = client.get(
+            f"/api/v1/organizations/{organization_id}/contracts/{contract_id}/analyses/{analysis_id}/jobs",
+            headers=headers,
+        )
 
     assert organization.status_code == 201
     assert contract.status_code == 201
     assert upload.status_code == 201
     assert extraction.status_code == 200
     assert analysis.status_code == 201
-    assert analysis.json()["status"] == "inconclusive"
+    assert analysis.json()["status"] == "queued"
+    assert jobs.status_code == 200
+    assert len(jobs.json()) == 1
+    assert jobs.json()[0]["task_name"] == "analyze_contract"
