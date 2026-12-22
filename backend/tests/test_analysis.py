@@ -98,6 +98,10 @@ def test_analysis_is_enqueued_before_processing() -> None:
             f"/api/v1/organizations/{organization_id}/contracts/{contract_id}/analyses/{analysis_id}/jobs",
             headers=headers,
         )
+        report = client.get(
+            f"/api/v1/organizations/{organization_id}/contracts/{contract_id}/analyses/{analysis_id}/report",
+            headers=headers,
+        )
 
     assert organization.status_code == 201
     assert contract.status_code == 201
@@ -108,3 +112,6 @@ def test_analysis_is_enqueued_before_processing() -> None:
     assert jobs.status_code == 200
     assert len(jobs.json()) == 1
     assert jobs.json()[0]["task_name"] == "analyze_contract"
+    assert report.status_code == 200
+    assert report.json()["analysis"]["id"] == analysis_id
+    assert isinstance(report.json()["findings"], list)
