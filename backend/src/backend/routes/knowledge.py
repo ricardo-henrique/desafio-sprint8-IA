@@ -142,8 +142,8 @@ async def search_knowledge(
             KnowledgeVersion, KnowledgeVersion.id == KnowledgeChunk.knowledge_version_id
         )
         .where(
-            KnowledgeDocument.status == KnowledgeDocumentStatus.PUBLISHED,
-            KnowledgeVersion.status == KnowledgeDocumentStatus.PUBLISHED,
+            KnowledgeDocument.status == "published",
+            KnowledgeVersion.status == "published",
             KnowledgeDocument.jurisdiction == payload.jurisdiction.upper(),
             KnowledgeVersion.effective_from <= analysis_date,
         )

@@ -4,6 +4,7 @@ from .organization import OrganizationCreate, OrganizationRead
 from .document import DocumentRead
 from .document_page import DocumentPageRead
 from .legal_knowledge import KnowledgeSearchRequest, KnowledgeSearchResult
+from .analysis_read import ContractAnalysisRead
 
 __all__ = [
     "ContractCreate",

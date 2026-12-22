@@ -40,7 +40,7 @@ def register_login_and_promote(client: TestClient) -> dict[str, str]:
 def test_knowledge_is_not_searchable_before_publication() -> None:
     with TestClient(app) as client:
         headers = register_login_and_promote(client)
-        unique_marker = f"MARCADOR-{uuid.uuid4()}"
+        unique_marker = f"TOKEN{uuid.uuid4().hex.upper()}"
 
         ingest_response = client.post(
             "/api/v1/knowledge/documents",
@@ -49,7 +49,7 @@ def test_knowledge_is_not_searchable_before_publication() -> None:
                 "jurisdiction": "BR",
                 "issuer": "Fonte oficial sintética de teste",
                 "norm_type": "legislacao",
-                "norm_identifier": f"TESTE-{unique_marker}",
+                "norm_identifier": f"NORM{unique_marker}",
                 "title": "Documento sintético de teste",
                 "canonical_url": "https://example.com/teste-001",
                 "version_label": "1.0",
@@ -83,4 +83,4 @@ def test_knowledge_is_not_searchable_before_publication() -> None:
 
     assert publish_response.status_code == 200
     assert len(after_publish.json()) == 1
-    assert after_publish.json()[0]["norm_identifier"] == f"TESTE-{unique_marker}"
+    assert after_publish.json()[0]["norm_identifier"] == f"NORM{unique_marker}"

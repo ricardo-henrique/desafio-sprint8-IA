@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     document_storage_dir: str = "./storage/documents"
     max_document_size_mb: int = 25
     max_document_pages: int = 500
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-3.6-flash"
+    gemini_timeout_seconds: float = 60.0
+    gemini_max_output_tokens: int = 3000
 
     @field_validator("cors_origins", mode="before")
     @classmethod
