@@ -1,7 +1,8 @@
 from functools import lru_cache
+from typing import Annotated
 
 from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -10,7 +11,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     secret_key: str = "development-only-change-this-secret-before-production-2026"
     database_url: str = "sqlite+aiosqlite:///./backend.db"
-    cors_origins: list[str] = ["http://localhost:3000"]
+    cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
     document_storage_dir: str = "./storage/documents"
     max_document_size_mb: int = 25
     max_document_pages: int = 500

@@ -96,9 +96,17 @@ export function WorkspaceClient() {
       }),
   });
   const createAnalysis = useMutation({
-    mutationFn: () =>
-      api.createAnalysis(organizationId as string, contractId as string),
+    mutationFn: () => {
+      if (!organizationId || !contractId) {
+        throw new Error("Selecione uma organização e um contrato antes de analisar.");
+      }
+      return api.createAnalysis(organizationId, contractId);
+    },
   });
+
+  useEffect(() => {
+    createAnalysis.reset();
+  }, [organizationId, contractId]);
 
   const analysisId = createAnalysis.data?.id;
   const analysisQuery = useQuery<Analysis>({
@@ -109,7 +117,7 @@ export function WorkspaceClient() {
         contractId as string,
         analysisId as string,
       ),
-    enabled: Boolean(analysisId),
+    enabled: Boolean(organizationId && contractId && analysisId),
     refetchInterval: (query) =>
       query.state.data?.status === "queued" ||
       query.state.data?.status === "processing"
@@ -124,7 +132,7 @@ export function WorkspaceClient() {
         contractId as string,
         analysisId as string,
       ),
-    enabled: Boolean(analysisId),
+    enabled: Boolean(organizationId && contractId && analysisId),
     refetchInterval: 2000,
   });
   const reportQuery = useQuery({
@@ -136,7 +144,7 @@ export function WorkspaceClient() {
         analysisId as string,
       ),
     enabled:
-      Boolean(analysisId) &&
+      Boolean(organizationId && contractId && analysisId) &&
       analysisQuery.data?.status !== "queued" &&
       analysisQuery.data?.status !== "processing",
     refetchInterval: (query) =>

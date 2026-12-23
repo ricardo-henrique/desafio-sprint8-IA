@@ -1,15 +1,16 @@
+import asyncio
 import json
 
 from google import genai
 from google.genai import types
+
 from ...core.config import Settings
 from ...schemas.analysis import (
-    GeminiAnalysisResult,
     FindingStatus,
+    GeminiAnalysisResult,
     LegalReference,
     RiskLevel,
 )
-
 
 SYSTEM_INSTRUCTIONS = """Você é um assistente de análise contratual para jurisprudência brasileira.
 Use exclusivamente as referências fornecidas entre <legal_references> e o texto fornecido entre <contract_data>.
@@ -59,17 +60,26 @@ class GeminiAnalysisClient:
         client = genai.Client(api_key=self.settings.gemini_api_key)
 
         try:
-            response = await client.aio.models.generate_content(
-                model=self.settings.gemini_model,
-                contents=self.build_prompt(contract_text, references),
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_INSTRUCTIONS,
-                    response_mime_type="application/json",
-                    response_schema=GeminiAnalysisResult,
-                    max_output_tokens=self.settings.gemini_max_output_tokens,
-                ),
+            async with asyncio.timeout(self.settings.gemini_timeout_seconds):
+                response = await client.aio.models.generate_content(
+                    model=self.settings.gemini_model,
+                    contents=self.build_prompt(contract_text, references),
+                    config=types.GenerateContentConfig(
+                        system_instruction=SYSTEM_INSTRUCTIONS,
+                        response_mime_type="application/json",
+                        response_schema=GeminiAnalysisResult,
+                        max_output_tokens=self.settings.gemini_max_output_tokens,
+                    ),
+                )
+            response_text = response.text
+            if response_text is None:
+                raise ValueError("Gemini returned an empty response")
+            parsed = GeminiAnalysisResult.model_validate_json(response_text)
+        except TimeoutError:
+            return GeminiAnalysisResult(
+                findings=[],
+                disclaimer="Análise inconclusiva: o provedor Gemini excedeu o tempo limite.",
             )
-            parsed = GeminiAnalysisResult.model_validate_json(response.text)
         except Exception:
             return GeminiAnalysisResult(
                 findings=[],
