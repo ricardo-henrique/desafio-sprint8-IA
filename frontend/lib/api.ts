@@ -95,8 +95,13 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   const headers = new Headers(options.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  if (!(options.body instanceof FormData) && options.body) {
+  const isFormBody =
+    options.body instanceof FormData || options.body instanceof URLSearchParams;
+  if (!isFormBody && options.body) {
     headers.set("Content-Type", "application/json");
+  }
+  if (options.body instanceof URLSearchParams && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/x-www-form-urlencoded");
   }
 
   const response = await fetch(`${API_URL}${path}`, { ...options, headers });
@@ -122,7 +127,6 @@ export const api = {
     const body = new URLSearchParams({ username: email, password });
     const response = await request<{ access_token: string }>("/api/v1/auth/login", {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body,
     });
     setToken(response.access_token);
