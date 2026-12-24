@@ -61,3 +61,60 @@ def test_contract_isolated_by_organization() -> None:
     assert outsider_organization.status_code == 404
     assert outsider_list.status_code == 200
     assert outsider_list.json() == []
+
+
+def test_contract_update_and_delete_isolated_by_organization() -> None:
+    with TestClient(app) as client:
+        _, owner_headers = register_and_login(client)
+        _, outsider_headers = register_and_login(client)
+
+        organization_response = client.post(
+            "/api/v1/organizations",
+            headers=owner_headers,
+            json={"name": "Contratos Ltda", "slug": f"contracts-{uuid.uuid4()}"},
+        )
+        organization_id = organization_response.json()["id"]
+
+        contract_response = client.post(
+            f"/api/v1/organizations/{organization_id}/contracts",
+            headers=owner_headers,
+            json={"title": "Contrato inicial"},
+        )
+        contract_id = contract_response.json()["id"]
+
+        outsider_patch = client.patch(
+            f"/api/v1/organizations/{organization_id}/contracts/{contract_id}",
+            headers=outsider_headers,
+            json={"title": "Alterado indevidamente"},
+        )
+        outsider_delete = client.delete(
+            f"/api/v1/organizations/{organization_id}/contracts/{contract_id}",
+            headers=outsider_headers,
+        )
+
+        owner_patch = client.patch(
+            f"/api/v1/organizations/{organization_id}/contracts/{contract_id}",
+            headers=owner_headers,
+            json={"title": "Contrato atualizado"},
+        )
+        owner_delete = client.delete(
+            f"/api/v1/organizations/{organization_id}/contracts/{contract_id}",
+            headers=owner_headers,
+        )
+        owner_get_after_delete = client.get(
+            f"/api/v1/organizations/{organization_id}/contracts/{contract_id}",
+            headers=owner_headers,
+        )
+        owner_list_after_delete = client.get(
+            f"/api/v1/organizations/{organization_id}/contracts",
+            headers=owner_headers,
+        )
+
+    assert outsider_patch.status_code == 404
+    assert outsider_delete.status_code == 404
+    assert owner_patch.status_code == 200
+    assert owner_patch.json()["title"] == "Contrato atualizado"
+    assert owner_delete.status_code == 204
+    assert owner_get_after_delete.status_code == 404
+    assert owner_list_after_delete.status_code == 200
+    assert owner_list_after_delete.json() == []

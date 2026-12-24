@@ -6,14 +6,31 @@ import {
   FileCheck2,
   FileText,
   LogOut,
+  Pencil,
   Plus,
   ShieldCheck,
+  Trash2,
   UploadCloud,
 } from "lucide-react";
-import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { type FormEvent, useEffect, useState } from "react";
 import { PdfViewer } from "@/components/pdf-viewer";
-import { api, getToken, type Analysis, type Contract, type Document } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  type Analysis,
+  api,
+  type Contract,
+  type Document,
+  getToken,
+} from "@/lib/api";
 
 export function WorkspaceClient() {
   const router = useRouter();
@@ -24,6 +41,32 @@ export function WorkspaceClient() {
   const [organizationName, setOrganizationName] = useState("");
   const [organizationSlug, setOrganizationSlug] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  const [createContractOpen, setCreateContractOpen] = useState(false);
+  const [newContractTitle, setNewContractTitle] = useState("");
+  const [createContractError, setCreateContractError] = useState<string | null>(
+    null,
+  );
+
+  const [editingContract, setEditingContract] = useState<Contract | null>(null);
+  const [editContractTitle, setEditContractTitle] = useState("");
+  const [editContractError, setEditContractError] = useState<string | null>(
+    null,
+  );
+
+  const [deletingContract, setDeletingContract] = useState<Contract | null>(
+    null,
+  );
+  const [deleteContractError, setDeleteContractError] = useState<string | null>(
+    null,
+  );
+
+  const [deletingDocument, setDeletingDocument] = useState<Document | null>(
+    null,
+  );
+  const [deleteDocumentError, setDeleteDocumentError] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!getToken()) router.replace("/login");
@@ -62,27 +105,122 @@ export function WorkspaceClient() {
       setOrganizationId(organization.id);
       setOrganizationName("");
       setOrganizationSlug("");
+      setError(null);
       queryClient.invalidateQueries({ queryKey: ["organizations"] });
     },
+    onError: (caught) => {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Não foi possível criar a organização.",
+      );
+    },
   });
+
   const createContract = useMutation({
     mutationFn: (title: string) =>
       api.createContract(organizationId as string, title),
     onSuccess: (contract) => {
       setContractId(contract.id);
+      setDocumentBlob(null);
+      setNewContractTitle("");
+      setCreateContractError(null);
+      setCreateContractOpen(false);
+      setError(null);
       queryClient.invalidateQueries({
         queryKey: ["contracts", organizationId],
       });
     },
+    onError: (caught) => {
+      setCreateContractError(
+        caught instanceof Error
+          ? caught.message
+          : "Não foi possível criar o contrato.",
+      );
+    },
   });
+
+  const updateContract = useMutation({
+    mutationFn: ({ id, title }: { id: string; title: string }) =>
+      api.updateContract(organizationId as string, id, title),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<Contract[]>(
+        ["contracts", organizationId],
+        (current) =>
+          current?.map((contract) =>
+            contract.id === updated.id ? updated : contract,
+          ),
+      );
+      queryClient.invalidateQueries({
+        queryKey: ["contracts", organizationId],
+      });
+      setEditingContract(null);
+      setEditContractTitle("");
+      setEditContractError(null);
+      setError(null);
+    },
+    onError: (caught) => {
+      setEditContractError(
+        caught instanceof Error
+          ? caught.message
+          : "Não foi possível atualizar o contrato.",
+      );
+    },
+  });
+
+  const deleteContract = useMutation({
+    mutationFn: (id: string) =>
+      api.deleteContract(organizationId as string, id),
+    onSuccess: (_, deletedId) => {
+      const remaining =
+        queryClient
+          .getQueryData<Contract[]>(["contracts", organizationId])
+          ?.filter((contract) => contract.id !== deletedId) ?? [];
+      queryClient.setQueryData<Contract[]>(
+        ["contracts", organizationId],
+        remaining,
+      );
+      queryClient.removeQueries({
+        queryKey: ["documents", organizationId, deletedId],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["contracts", organizationId],
+      });
+      if (contractId === deletedId) {
+        setContractId(remaining[0]?.id ?? null);
+        setDocumentBlob(null);
+      }
+      setDeletingContract(null);
+      setDeleteContractError(null);
+      setError(null);
+    },
+    onError: (caught) => {
+      setDeleteContractError(
+        caught instanceof Error
+          ? caught.message
+          : "Não foi possível remover o contrato.",
+      );
+    },
+  });
+
   const uploadDocument = useMutation({
     mutationFn: (file: File) =>
       api.uploadDocument(organizationId as string, contractId as string, file),
-    onSuccess: () =>
+    onSuccess: () => {
+      setError(null);
       queryClient.invalidateQueries({
         queryKey: ["documents", organizationId, contractId],
-      }),
+      });
+    },
+    onError: (caught) => {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Não foi possível enviar o PDF.",
+      );
+    },
   });
+
   const extractDocument = useMutation({
     mutationFn: (documentId: string) =>
       api.extractDocument(
@@ -90,17 +228,71 @@ export function WorkspaceClient() {
         contractId as string,
         documentId,
       ),
-    onSuccess: () =>
+    onSuccess: () => {
+      setError(null);
       queryClient.invalidateQueries({
         queryKey: ["documents", organizationId, contractId],
-      }),
+      });
+    },
+    onError: (caught) => {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Não foi possível extrair o texto do PDF.",
+      );
+    },
   });
+
+  const deleteDocument = useMutation({
+    mutationFn: (documentId: string) =>
+      api.deleteDocument(
+        organizationId as string,
+        contractId as string,
+        documentId,
+      ),
+    onSuccess: (_, deletedDocumentId) => {
+      const remaining =
+        queryClient
+          .getQueryData<Document[]>(["documents", organizationId, contractId])
+          ?.filter((document) => document.id !== deletedDocumentId) ?? [];
+      queryClient.setQueryData<Document[]>(
+        ["documents", organizationId, contractId],
+        remaining,
+      );
+      queryClient.invalidateQueries({
+        queryKey: ["documents", organizationId, contractId],
+      });
+      if (remaining.length === 0) {
+        setDocumentBlob(null);
+      }
+      setDeletingDocument(null);
+      setDeleteDocumentError(null);
+      setError(null);
+    },
+    onError: (caught) => {
+      setDeleteDocumentError(
+        caught instanceof Error
+          ? caught.message
+          : "Não foi possível remover o PDF.",
+      );
+    },
+  });
+
   const createAnalysis = useMutation({
     mutationFn: () => {
       if (!organizationId || !contractId) {
-        throw new Error("Selecione uma organização e um contrato antes de analisar.");
+        throw new Error(
+          "Selecione uma organização e um contrato antes de analisar.",
+        );
       }
       return api.createAnalysis(organizationId, contractId);
+    },
+    onError: (caught) => {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Não foi possível iniciar a análise.",
+      );
     },
   });
 
@@ -156,18 +348,75 @@ export function WorkspaceClient() {
 
   useEffect(() => {
     const document = documentsQuery.data?.[0];
-    if (!document || !organizationId || !contractId) return;
+    if (!document || !organizationId || !contractId) {
+      setDocumentBlob(null);
+      return;
+    }
+    let cancelled = false;
     api
       .downloadDocument(organizationId, contractId, document.id)
-      .then(setDocumentBlob)
-      .catch((caught) =>
-        setError(
-          caught instanceof Error
-            ? caught.message
-            : "Não foi possível abrir o documento.",
-        ),
-      );
+      .then((blob) => {
+        if (!cancelled) setDocumentBlob(blob);
+      })
+      .catch((caught) => {
+        if (!cancelled) {
+          setDocumentBlob(null);
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : "Não foi possível abrir o documento.",
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [documentsQuery.data, organizationId, contractId]);
+
+  function openCreateContractDialog() {
+    setNewContractTitle("");
+    setCreateContractError(null);
+    setCreateContractOpen(true);
+  }
+
+  function openEditContractDialog(contract: Contract) {
+    setEditingContract(contract);
+    setEditContractTitle(contract.title);
+    setEditContractError(null);
+  }
+
+  function openDeleteContractDialog(contract: Contract) {
+    setDeletingContract(contract);
+    setDeleteContractError(null);
+  }
+
+  function openDeleteDocumentDialog(document: Document) {
+    setDeletingDocument(document);
+    setDeleteDocumentError(null);
+  }
+
+  function submitCreateContract(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = newContractTitle.trim();
+    if (trimmed.length < 2) {
+      setCreateContractError("O título deve ter pelo menos 2 caracteres.");
+      return;
+    }
+    setCreateContractError(null);
+    createContract.mutate(trimmed);
+  }
+
+  function submitEditContract(event: FormEvent) {
+    event.preventDefault();
+    if (!editingContract) return;
+    const trimmed = editContractTitle.trim();
+    if (trimmed.length < 2) {
+      setEditContractError("O título deve ter pelo menos 2 caracteres.");
+      return;
+    }
+    setEditContractError(null);
+    updateContract.mutate({ id: editingContract.id, title: trimmed });
+  }
 
   async function logout() {
     api.logout();
@@ -220,35 +469,58 @@ export function WorkspaceClient() {
             ))}
           </select>
         </div>
-        <nav className="flex-1 p-3">
+        <nav className="flex-1 overflow-y-auto p-3">
           <p className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
             Contratos
           </p>
           {contracts.map((contract) => (
-            <button
+            <div
               key={contract.id}
-              type="button"
-              onClick={() => {
-                setContractId(contract.id);
-                setDocumentBlob(null);
-              }}
-              className={`mb-1 flex h-11 w-full items-center gap-2 rounded-md px-3 text-left text-sm ${contract.id === contractId ? "bg-[#edf2e7] font-semibold" : "hover:bg-[#f5f6f3]"}`}
+              className={`group mb-1 flex h-11 items-center gap-1 rounded-md pr-1 ${contract.id === contractId ? "bg-[#edf2e7] font-semibold" : "hover:bg-[#f5f6f3]"}`}
             >
-              <FileText size={15} />
-              <span className="truncate">{contract.title}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setContractId(contract.id);
+                  setDocumentBlob(null);
+                }}
+                className="flex h-full min-w-0 flex-1 items-center gap-2 px-3 text-left text-sm"
+              >
+                <FileText size={15} className="shrink-0" />
+                <span className="truncate">{contract.title}</span>
+              </button>
+              <div className="flex shrink-0 items-center gap-0.5 opacity-80 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+                <button
+                  type="button"
+                  onClick={() => openEditContractDialog(contract)}
+                  aria-label={`Editar ${contract.title}`}
+                  title="Editar contrato"
+                  className="grid size-7 place-items-center rounded text-muted-foreground hover:bg-white/80 hover:text-foreground"
+                >
+                  <Pencil size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openDeleteContractDialog(contract)}
+                  aria-label={`Remover ${contract.title}`}
+                  title="Remover contrato"
+                  className="grid size-7 place-items-center rounded text-muted-foreground hover:bg-red-50 hover:text-red-700"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            </div>
           ))}
-          <button
-            type="button"
-            onClick={() => {
-              const title = window.prompt("Título do contrato");
-              if (title) createContract.mutate(title);
-            }}
-            className="mt-2 flex h-9 w-full items-center gap-2 px-3 text-sm text-muted-foreground hover:text-foreground"
-          >
-            <Plus size={15} />
-            Novo contrato
-          </button>
+          {organizationId && (
+            <button
+              type="button"
+              onClick={openCreateContractDialog}
+              className="mt-2 flex h-9 w-full items-center gap-2 rounded-md px-3 text-sm text-muted-foreground hover:bg-[#f5f6f3] hover:text-foreground"
+            >
+              <Plus size={15} />
+              Novo contrato
+            </button>
+          )}
         </nav>
         <button
           type="button"
@@ -261,18 +533,55 @@ export function WorkspaceClient() {
       </aside>
 
       <section className="md:ml-60">
-        <header className="flex h-16 items-center justify-between border-b border-[#dde1da] bg-white px-5 lg:px-8">
-          <div>
+        <header className="flex h-16 items-center justify-between gap-3 border-b border-[#dde1da] bg-white px-5 lg:px-8">
+          <div className="min-w-0">
             <p className="text-xs text-muted-foreground">Contrato</p>
-            <h1 className="text-sm font-semibold">
+            <h1 className="truncate text-sm font-semibold">
               {selectedContract?.title ?? "Selecione um contrato"}
             </h1>
           </div>
-          {selectedContract && (
-            <span className="rounded-md border border-[#dde1da] px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
-              {selectedContract.status}
-            </span>
-          )}
+          <div className="flex shrink-0 items-center gap-2">
+            {organizationId && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={openCreateContractDialog}
+                className="md:hidden"
+              >
+                <Plus size={14} />
+                Novo
+              </Button>
+            )}
+            {selectedContract && (
+              <>
+                <span className="rounded-md border border-[#dde1da] px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
+                  {selectedContract.status}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  onClick={() => openEditContractDialog(selectedContract)}
+                  aria-label="Editar contrato"
+                  title="Editar contrato"
+                >
+                  <Pencil size={14} />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  onClick={() => openDeleteContractDialog(selectedContract)}
+                  aria-label="Remover contrato"
+                  title="Remover contrato"
+                  className="hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                >
+                  <Trash2 size={14} />
+                </Button>
+              </>
+            )}
+          </div>
         </header>
         {error && (
           <div className="mx-5 mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 lg:mx-8">
@@ -321,6 +630,14 @@ export function WorkspaceClient() {
             <p className="mt-1 text-sm text-muted-foreground">
               Crie um contrato antes de enviar o PDF.
             </p>
+            <Button
+              type="button"
+              onClick={openCreateContractDialog}
+              className="mt-5 bg-[#17231d] text-white hover:bg-[#26382f]"
+            >
+              <Plus size={15} />
+              Novo contrato
+            </Button>
           </div>
         )}
 
@@ -338,6 +655,7 @@ export function WorkspaceClient() {
                     onChange={(event) => {
                       const file = event.target.files?.[0];
                       if (file) uploadDocument.mutate(file);
+                      event.target.value = "";
                     }}
                   />
                   <div className="text-center">
@@ -362,7 +680,7 @@ export function WorkspaceClient() {
                     {documents.map((document) => (
                       <div
                         key={document.id}
-                        className="flex items-start justify-between gap-3 border-b border-border py-3 last:border-0"
+                        className="flex items-center justify-between gap-3 border-b border-border py-3 last:border-0"
                       >
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium">
@@ -373,21 +691,35 @@ export function WorkspaceClient() {
                             {document.status}
                           </p>
                         </div>
-                        {document.status === "uploaded" && (
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {document.status === "uploaded" && (
+                            <button
+                              type="button"
+                              disabled={extractDocument.isPending}
+                              onClick={() =>
+                                extractDocument.mutate(document.id)
+                              }
+                              className="shrink-0 rounded-md border border-border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                            >
+                              Extrair
+                            </button>
+                          )}
+                          {document.status === "extracted" && (
+                            <FileCheck2
+                              size={16}
+                              className="shrink-0 text-green-700"
+                            />
+                          )}
                           <button
                             type="button"
-                            onClick={() => extractDocument.mutate(document.id)}
-                            className="shrink-0 rounded-md border border-border px-2 py-1 text-xs font-medium hover:bg-muted"
+                            onClick={() => openDeleteDocumentDialog(document)}
+                            aria-label={`Remover ${document.original_filename}`}
+                            title="Remover PDF"
+                            className="grid size-7 place-items-center rounded-md border border-border text-muted-foreground hover:border-red-200 hover:bg-red-50 hover:text-red-700"
                           >
-                            Extrair
+                            <Trash2 size={14} />
                           </button>
-                        )}
-                        {document.status === "extracted" && (
-                          <FileCheck2
-                            size={16}
-                            className="shrink-0 text-green-700"
-                          />
-                        )}
+                        </div>
                       </div>
                     ))}
                     <button
@@ -513,6 +845,211 @@ export function WorkspaceClient() {
           </div>
         )}
       </section>
+
+      <Dialog
+        open={createContractOpen}
+        onOpenChange={(open) => {
+          setCreateContractOpen(open);
+          if (!open) {
+            setNewContractTitle("");
+            setCreateContractError(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Novo contrato</DialogTitle>
+            <DialogDescription>
+              Informe um título para identificar este contrato no workspace.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitCreateContract} className="grid gap-4">
+            <label className="grid gap-2 text-sm font-medium">
+              Título do contrato
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={300}
+                autoFocus
+                value={newContractTitle}
+                onChange={(event) => setNewContractTitle(event.target.value)}
+                placeholder="Ex.: Contrato de Prestação de Serviços"
+                className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm font-normal outline-none focus:ring-2 focus:ring-ring"
+              />
+            </label>
+            {createContractError && (
+              <p className="text-xs text-red-700">{createContractError}</p>
+            )}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCreateContractOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  newContractTitle.trim().length < 2 || createContract.isPending
+                }
+                className="bg-[#17231d] text-white hover:bg-[#26382f]"
+              >
+                {createContract.isPending ? "Criando..." : "Criar contrato"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(editingContract)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditingContract(null);
+            setEditContractTitle("");
+            setEditContractError(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Editar contrato</DialogTitle>
+            <DialogDescription>
+              Atualize o título do contrato selecionado.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitEditContract} className="grid gap-4">
+            <label className="grid gap-2 text-sm font-medium">
+              Título do contrato
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={300}
+                autoFocus
+                value={editContractTitle}
+                onChange={(event) => setEditContractTitle(event.target.value)}
+                placeholder="Título do contrato"
+                className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm font-normal outline-none focus:ring-2 focus:ring-ring"
+              />
+            </label>
+            {editContractError && (
+              <p className="text-xs text-red-700">{editContractError}</p>
+            )}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingContract(null)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  editContractTitle.trim().length < 2 ||
+                  updateContract.isPending
+                }
+                className="bg-[#17231d] text-white hover:bg-[#26382f]"
+              >
+                {updateContract.isPending ? "Salvando..." : "Salvar"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deletingContract)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeletingContract(null);
+            setDeleteContractError(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Remover contrato</DialogTitle>
+            <DialogDescription>
+              Tem certeza que deseja remover o contrato{" "}
+              <span className="font-medium text-foreground">
+                “{deletingContract?.title}”
+              </span>
+              ? Ele deixará de aparecer na sua lista de contratos.
+            </DialogDescription>
+          </DialogHeader>
+          {deleteContractError && (
+            <p className="text-xs text-red-700">{deleteContractError}</p>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeletingContract(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleteContract.isPending}
+              onClick={() => {
+                if (deletingContract) deleteContract.mutate(deletingContract.id);
+              }}
+            >
+              {deleteContract.isPending ? "Removendo..." : "Remover contrato"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deletingDocument)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeletingDocument(null);
+            setDeleteDocumentError(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Remover PDF</DialogTitle>
+            <DialogDescription>
+              Tem certeza que deseja remover o arquivo{" "}
+              <span className="font-medium text-foreground">
+                “{deletingDocument?.original_filename}”
+              </span>{" "}
+              do processamento deste contrato?
+            </DialogDescription>
+          </DialogHeader>
+          {deleteDocumentError && (
+            <p className="text-xs text-red-700">{deleteDocumentError}</p>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeletingDocument(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleteDocument.isPending}
+              onClick={() => {
+                if (deletingDocument) deleteDocument.mutate(deletingDocument.id);
+              }}
+            >
+              {deleteDocument.isPending ? "Removendo..." : "Remover PDF"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }

@@ -1,6 +1,6 @@
 from enum import Enum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class RiskLevel(str, Enum):
@@ -34,9 +34,41 @@ class AnalysisFinding(BaseModel):
     suggestion: str = Field(max_length=4000)
     references: list[LegalReference] = Field(default_factory=list)
 
+    @field_validator("category", mode="before")
+    @classmethod
+    def normalize_category(cls, value: object) -> str:
+        text = str(value or "").strip()
+        if not text:
+            return "Geral"
+        return text[:100]
+
+    @field_validator("description", "suggestion", mode="before")
+    @classmethod
+    def normalize_text_field(cls, value: object) -> str:
+        text = str(value or "").strip()
+        return text[:4000] if text else "Revisão recomendada."
+
+    @field_validator("clause_text", mode="before")
+    @classmethod
+    def normalize_clause_text(cls, value: object) -> str:
+        text = str(value or "").strip()
+        return text[:10000]
+
+    @field_validator("risk_level", "status", mode="before")
+    @classmethod
+    def normalize_enum_string(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
+
+    @field_validator("confidence", mode="before")
+    @classmethod
+    def clamp_confidence(cls, value: object) -> object:
+        if isinstance(value, (int, float)):
+            return max(0.0, min(1.0, float(value)))
+        return value
+
 
 class GeminiAnalysisResult(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
     findings: list[AnalysisFinding] = Field(default_factory=list)
     disclaimer: str = "Análise assistiva, sujeita a revisão profissional."

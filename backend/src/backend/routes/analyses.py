@@ -15,6 +15,7 @@ from ..models.analysis import (
     ContractAnalysis,
     ContractClause,
 )
+from ..models.contract import Contract, ContractStatus
 from ..models.organization import Membership, MembershipRole
 from ..models.processing_job import ProcessingJob
 from ..models.user import User
@@ -57,6 +58,19 @@ async def create_analysis(
     user: Annotated[User, Depends(current_active_user)],
 ) -> ContractAnalysis:
     require_edit_role(membership)
+
+    contract = await session.scalar(
+        select(Contract).where(
+            Contract.id == contract_id,
+            Contract.organization_id == organization_id,
+            Contract.status != ContractStatus.DELETED,
+        )
+    )
+    if contract is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Contract not found",
+        )
 
     analysis = ContractAnalysis(
         organization_id=organization_id,

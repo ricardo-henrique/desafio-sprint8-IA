@@ -23,9 +23,9 @@ class Settings(BaseSettings):
     max_document_size_mb: int = 25
     max_document_pages: int = 500
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-3.6-flash"
+    gemini_model: str = "gemini-3.8-flash"
     gemini_timeout_seconds: float = 60.0
-    gemini_max_output_tokens: int = 3000
+    gemini_max_output_tokens: int = 8192
 
     @model_validator(mode="after")
     def validate_supabase_configuration(self) -> "Settings":
