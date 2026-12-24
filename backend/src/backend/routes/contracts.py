@@ -10,7 +10,7 @@ from ..db.session import get_db_session
 from ..models.contract import Contract, ContractStatus
 from ..models.organization import Membership, MembershipRole
 from ..models.user import User
-from ..schemas.contract import ContractCreate, ContractRead
+from ..schemas.contract import ContractCreate, ContractRead, ContractUpdate
 
 router = APIRouter(
     prefix="/organizations/{organization_id}/contracts", tags=["contracts"]
@@ -93,6 +93,32 @@ async def get_contract(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Contract not found"
         )
+    return contract
+
+
+@router.patch("/{contract_id}", response_model=ContractRead)
+async def update_contract(
+    organization_id: uuid.UUID,
+    contract_id: uuid.UUID,
+    payload: ContractUpdate,
+    session: AsyncSession = Depends(get_db_session),
+    membership: Membership = Depends(require_membership),
+) -> Contract:
+    require_edit_role(membership)
+    contract = await session.scalar(
+        select(Contract).where(
+            Contract.id == contract_id,
+            Contract.organization_id == organization_id,
+            Contract.status != ContractStatus.DELETED,
+        )
+    )
+    if contract is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Contract not found"
+        )
+    contract.title = payload.title
+    await session.commit()
+    await session.refresh(contract)
     return contract
 
 

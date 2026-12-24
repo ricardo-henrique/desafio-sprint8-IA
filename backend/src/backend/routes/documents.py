@@ -318,6 +318,42 @@ async def list_document_pages(
     return list(result.scalars().all())
 
 
+@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_document(
+    organization_id: uuid.UUID,
+    contract_id: uuid.UUID,
+    document_id: uuid.UUID,
+    session: AsyncSession = Depends(get_db_session),
+    membership: Membership = Depends(require_membership),
+) -> None:
+    require_edit_role(membership)
+    await get_contract_for_tenant(organization_id, contract_id, session)
+    document = await session.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.organization_id == organization_id,
+            Document.contract_id == contract_id,
+            Document.status != DocumentStatus.DELETED,
+        )
+    )
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Document not found"
+        )
+
+    storage_key = document.storage_key
+    await session.execute(
+        delete(DocumentPage).where(DocumentPage.document_id == document.id)
+    )
+    document.status = DocumentStatus.DELETED
+    await session.commit()
+
+    try:
+        await get_document_storage().delete(storage_key)
+    except (StorageError, OSError):
+        logger.exception("Could not remove deleted PDF from storage")
+
+
 async def read_document_content(storage_key: str) -> bytes:
     try:
         return await get_document_storage().download(storage_key)

@@ -113,3 +113,65 @@ def test_document_content_isolated_by_organization() -> None:
 
     assert upload_response.status_code == 201
     assert outsider_content.status_code == 404
+
+
+def test_document_delete_removes_document_and_pages() -> None:
+    with TestClient(app) as client:
+        owner_headers = register_and_login(client)
+        outsider_headers = register_and_login(client)
+
+        organization_response = client.post(
+            "/api/v1/organizations",
+            headers=owner_headers,
+            json={"name": "Remoção Ltda", "slug": f"remove-{uuid.uuid4()}"},
+        )
+        organization_id = organization_response.json()["id"]
+
+        contract_response = client.post(
+            f"/api/v1/organizations/{organization_id}/contracts",
+            headers=owner_headers,
+            json={"title": "Contrato com PDF removível"},
+        )
+        contract_id = contract_response.json()["id"]
+        upload_url = (
+            f"/api/v1/organizations/{organization_id}/contracts/{contract_id}/documents"
+        )
+
+        upload_response = client.post(
+            upload_url,
+            headers=owner_headers,
+            files={"file": ("contract.pdf", create_pdf(), "application/pdf")},
+        )
+        document_id = upload_response.json()["id"]
+        extract_response = client.post(
+            f"{upload_url}/{document_id}/extract",
+            headers=owner_headers,
+        )
+
+        outsider_delete = client.delete(
+            f"{upload_url}/{document_id}",
+            headers=outsider_headers,
+        )
+        owner_delete = client.delete(
+            f"{upload_url}/{document_id}",
+            headers=owner_headers,
+        )
+        list_after_delete = client.get(upload_url, headers=owner_headers)
+        pages_after_delete = client.get(
+            f"{upload_url}/{document_id}/pages",
+            headers=owner_headers,
+        )
+        content_after_delete = client.get(
+            f"{upload_url}/{document_id}/content",
+            headers=owner_headers,
+        )
+
+    assert upload_response.status_code == 201
+    assert extract_response.status_code == 200
+    assert outsider_delete.status_code == 404
+    assert owner_delete.status_code == 204
+    assert list_after_delete.status_code == 200
+    assert list_after_delete.json() == []
+    assert pages_after_delete.status_code == 200
+    assert pages_after_delete.json() == []
+    assert content_after_delete.status_code == 404
