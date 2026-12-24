@@ -1,13 +1,24 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from ..models.contract import ContractStatus
 
+ContractTitle = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=2, max_length=300),
+]
+
 
 class ContractCreate(BaseModel):
-    title: str = Field(min_length=2, max_length=300)
+    title: ContractTitle
+
+
+class ContractUpdate(BaseModel):
+    title: ContractTitle
 
 
 class ContractRead(BaseModel):

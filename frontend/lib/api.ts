@@ -147,6 +147,19 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ title }),
     }),
+  updateContract: (organizationId: string, contractId: string, title: string) =>
+    request<Contract>(
+      `/api/v1/organizations/${organizationId}/contracts/${contractId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ title }),
+      },
+    ),
+  deleteContract: (organizationId: string, contractId: string) =>
+    request<void>(
+      `/api/v1/organizations/${organizationId}/contracts/${contractId}`,
+      { method: "DELETE" },
+    ),
   uploadDocument: async (organizationId: string, contractId: string, file: File) => {
     const form = new FormData();
     form.append("file", file);
@@ -159,6 +172,11 @@ export const api = {
     request<Document[]>(`/api/v1/organizations/${organizationId}/contracts/${contractId}/documents`),
   extractDocument: (organizationId: string, contractId: string, documentId: string) =>
     request<unknown[]>(`/api/v1/organizations/${organizationId}/contracts/${contractId}/documents/${documentId}/extract`, { method: "POST" }),
+  deleteDocument: (organizationId: string, contractId: string, documentId: string) =>
+    request<void>(
+      `/api/v1/organizations/${organizationId}/contracts/${contractId}/documents/${documentId}`,
+      { method: "DELETE" },
+    ),
   createAnalysis: (organizationId: string, contractId: string) =>
     request<Analysis>(`/api/v1/organizations/${organizationId}/contracts/${contractId}/analyses`, { method: "POST" }),
   getAnalysis: (organizationId: string, contractId: string, analysisId: string) =>

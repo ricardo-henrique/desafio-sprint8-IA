@@ -15,7 +15,7 @@ from ..models.analysis import (
     FindingStatus,
     RiskLevel,
 )
-from ..models.document import Document
+from ..models.document import Document, DocumentStatus
 from ..models.document_page import DocumentPage
 from ..models.legal_knowledge import KnowledgeChunk, KnowledgeDocument, KnowledgeVersion
 from ..models.processing_job import JobStatus, ProcessingJob
@@ -52,6 +52,7 @@ async def run_analysis_job(job_id: uuid.UUID) -> None:
                         .where(
                             DocumentPage.organization_id == organization_id,
                             DocumentPage.contract_id == contract_id,
+                            Document.status != DocumentStatus.DELETED,
                         )
                         .order_by(DocumentPage.page_number.asc())
                     )
