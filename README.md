@@ -31,6 +31,8 @@ Aplicação full-stack para apoio à revisão contratual em português, criada c
 - Upload seguro de documentos PDF.
 - Validação de extensão, tipo, tamanho, páginas e criptografia.
 - Cálculo de SHA-256 e armazenamento segregado por organização e contrato.
+- Persistência configurável em PostgreSQL no Supabase.
+- Armazenamento configurável de PDFs em bucket privado do Supabase Storage.
 - Extração de texto preservando o número da página.
 - Pseudonimização básica de CPF, CNPJ, e-mail, telefone e endereços.
 - Ingestão e publicação de documentos da base jurídica.
@@ -56,8 +58,8 @@ Navegador
   -> Next.js / React
   -> FastAPI REST
   -> SQLAlchemy assíncrono
-  -> SQLite (desenvolvimento) ou PostgreSQL (produção planejada)
-  -> Storage local de PDFs
+  -> PostgreSQL no Supabase
+  -> Supabase Storage privado
   -> Worker em BackgroundTasks
   -> Pseudonimização
   -> Recuperação jurídica lexical
@@ -93,7 +95,8 @@ O projeto é um monorepo com duas aplicações independentes:
 - SQLAlchemy assíncrono
 - Pydantic Settings
 - Alembic
-- SQLite com aiosqlite
+- PostgreSQL do Supabase com asyncpg e TLS
+- Supabase Storage via REST API
 - pypdf
 - google-genai
 - pytest
@@ -132,6 +135,7 @@ O projeto é um monorepo com duas aplicações independentes:
 - uv
 - Node.js 20+
 - npm
+- Conta Supabase (obrigatória para persistir dados e arquivos)
 - Conta Google Cloud ou chave de API do Gemini, caso queira ativar a análise por IA
 
 ## Configuração
@@ -153,14 +157,19 @@ Copy-Item .env.example .env
 uv sync
 ```
 
-O backend usa SQLite por padrão. A configuração fica em `backend/.env`, por exemplo:
+O backend usa exclusivamente PostgreSQL e Supabase Storage. Configure `backend/.env` com as credenciais do projeto:
 
 ```dotenv
 APP_ENV=development
 SECRET_KEY=troque-esta-chave-em-ambientes-reais
-DATABASE_URL=sqlite+aiosqlite:///./backend.db
+DATABASE_URL=postgresql+asyncpg://postgres:<URL_ENCODED_DB_PASSWORD>@db.zxfpmqwlwoypviakdzsy.supabase.co:5432/postgres?ssl=require
 CORS_ORIGINS=http://localhost:3000
-DOCUMENT_STORAGE_DIR=./storage/documents
+SUPABASE_URL=https://zxfpmqwlwoypviakdzsy.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<SUPABASE_SERVICE_ROLE_KEY>
+SUPABASE_STORAGE_BUCKET=contract-pdfs
+SUPABASE_STORAGE_TIMEOUT_SECONDS=30
+DATABASE_POOL_SIZE=5
+DATABASE_POOL_TIMEOUT_SECONDS=30
 MAX_DOCUMENT_SIZE_MB=25
 MAX_DOCUMENT_PAGES=500
 GEMINI_API_KEY=
@@ -173,9 +182,14 @@ GEMINI_MAX_OUTPUT_TOKENS=3000
 |---|---|
 | `APP_ENV` | Ambiente de execução. |
 | `SECRET_KEY` | Chave usada pela autenticação. Deve ser alterada em produção. |
-| `DATABASE_URL` | URL assíncrona do banco. |
+| `DATABASE_URL` | URL PostgreSQL do Supabase usando `postgresql+asyncpg` e TLS. |
 | `CORS_ORIGINS` | Origens permitidas, separadas por vírgula. |
-| `DOCUMENT_STORAGE_DIR` | Diretório local dos PDFs enviados. |
+| `SUPABASE_URL` | URL do projeto Supabase. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Chave de servidor usada pelo backend para acessar Storage privado. |
+| `SUPABASE_STORAGE_BUCKET` | Nome do bucket de PDFs (padrão: `contract-pdfs`). |
+| `SUPABASE_STORAGE_TIMEOUT_SECONDS` | Timeout de chamadas ao Storage. |
+| `DATABASE_POOL_SIZE` | Limite de conexões PostgreSQL por instância. |
+| `DATABASE_POOL_TIMEOUT_SECONDS` | Tempo máximo para obter conexão do pool. |
 | `MAX_DOCUMENT_SIZE_MB` | Limite máximo do arquivo em MB. |
 | `MAX_DOCUMENT_PAGES` | Limite máximo de páginas. |
 | `GEMINI_API_KEY` | Chave da API Gemini. |
@@ -183,7 +197,32 @@ GEMINI_MAX_OUTPUT_TOKENS=3000
 | `GEMINI_TIMEOUT_SECONDS` | Timeout da chamada ao provedor. |
 | `GEMINI_MAX_OUTPUT_TOKENS` | Limite aproximado de tokens de saída. |
 
-Nunca versione `.env` ou compartilhe a chave do Gemini.
+Substitua os placeholders de banco e Storage antes de iniciar. Nunca versione `.env` nem compartilhe as chaves do Supabase ou Gemini.
+
+### Usar Supabase para banco e PDFs
+
+1. Crie um projeto Supabase e um bucket **privado** chamado `contract-pdfs` (ou escolha outro nome em `SUPABASE_STORAGE_BUCKET`).
+2. No painel do projeto, obtenha a URL e a chave `service_role` nas configurações de API.
+3. Configure a connection string assíncrona com os dados do projeto. Substitua a senha pela versão percent-encoded e adicione a chave `service_role` apenas ao `.env` local.
+
+```dotenv
+DATABASE_URL=postgresql+asyncpg://postgres:<URL_ENCODED_DB_PASSWORD>@db.zxfpmqwlwoypviakdzsy.supabase.co:5432/postgres?ssl=require
+SUPABASE_URL=https://zxfpmqwlwoypviakdzsy.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<SERVICE_ROLE_KEY>
+SUPABASE_STORAGE_BUCKET=contract-pdfs
+```
+
+O backend usa a conexão PostgreSQL configurada em `DATABASE_URL` para persistir os dados. O schema é versionado com Alembic e aplicado pelo comando de pre-deploy. O adaptador de Storage envia e baixa PDFs por meio da API privada do Supabase; não torna o bucket público nem expõe a chave ao frontend.
+
+O Supabase é o único backend de persistência. Se as credenciais não forem configuradas, o backend falha explicitamente; não existe fallback para armazenamento local.
+
+O host direto do PostgreSQL pode exigir conectividade IPv6. Se o ambiente de execução não oferecer IPv6, use o host e a porta da connection string do **Session pooler** mostrada no painel Supabase.
+
+Mantenha `SUPABASE_SERVICE_ROLE_KEY` apenas no backend, fora do controle de versão. A chave de serviço tem privilégios elevados e não deve ser usada no navegador.
+
+### Deploy do backend no Railway
+
+Configure um serviço Railway com **Root Directory** `backend`; o `Dockerfile` define a imagem e o comando de produção. No painel do serviço, configure `APP_ENV=production`, um `SECRET_KEY` aleatório de pelo menos 32 caracteres, `CORS_ORIGINS` com a origem HTTPS do frontend e as variáveis Supabase/Gemini necessárias. Use o **Pre-deploy Command** `uv run alembic upgrade head` e health check em `/health/ready`. Railway injeta `PORT`; não fixe uma porta no painel. Não versione segredos nem copie o `.env` para a imagem.
 
 ### 3. Configurar o frontend
 
@@ -311,9 +350,11 @@ A documentação interativa completa está disponível em `/docs`.
 
 ## Testes
 
-Na pasta `backend`:
+Na pasta `backend`, os testes unitários não exigem acesso ao Supabase. Testes que gravam no banco ou no Storage remoto ficam desativados por padrão; habilite-os somente com um projeto Supabase isolado:
 
 ```powershell
+uv run pytest
+$env:RUN_SUPABASE_INTEGRATION_TESTS = "1"
 uv run pytest
 ```
 
@@ -371,20 +412,20 @@ Cuidados para ambiente real:
 
 ## Limitações conhecidas
 
-- SQLite é adequado para desenvolvimento, não para produção com alta concorrência.
+- O backend exige credenciais válidas do Supabase e não oferece persistência local.
 - PDFs digitalizados podem não produzir texto utilizável.
 - A pseudonimização atual usa padrões e não substitui NER ou criptografia reversível.
 - A recuperação jurídica atual é lexical.
 - A análise usa `FastAPI BackgroundTasks`; em produção, o processamento deve migrar para uma fila externa.
 - Não há rate limiting, audit log assinado ou antivirus ainda.
-- O armazenamento local não é adequado para escalabilidade ou dados sensíveis sem controles adicionais.
+- O backend depende da disponibilidade e das credenciais do projeto Supabase configurado.
 - Documentos jurídicos precisam ser ingeridos e publicados pela API por usuário superusuário.
 - Os resultados são assistivos e podem conter imprecisões.
 
 ## Próximos passos
 
-- Migrar o banco para PostgreSQL.
-- Implementar storage em S3 compatível.
+- Provisionar e validar PostgreSQL gerenciado no ambiente de produção.
+- Configurar retenção e políticas operacionais do bucket Supabase; avaliar S3 compatível como alternativa.
 - Adicionar OCR para PDFs escaneados.
 - Introduzir embeddings e busca híbrida.
 - Cifrar e gerenciar mapeamentos reversíveis de PII.

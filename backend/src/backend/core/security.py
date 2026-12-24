@@ -24,8 +24,8 @@ async def get_user_db(
 
 
 class UserManager(BaseUserManager[User, uuid.UUID]):
-    reset_password_token_secret = get_settings().secret_key
-    verification_token_secret = get_settings().secret_key
+    reset_password_token_secret = get_settings().secret_key.get_secret_value()
+    verification_token_secret = get_settings().secret_key.get_secret_value()
 
     def parse_id(self, value: str) -> uuid.UUID:
         try:
@@ -47,7 +47,10 @@ bearer_transport = BearerTransport(tokenUrl="api/v1/auth/login")
 
 
 def get_jwt_strategy() -> JWTStrategy:
-    return JWTStrategy(secret=get_settings().secret_key, lifetime_seconds=3600)
+    return JWTStrategy(
+        secret=get_settings().secret_key.get_secret_value(),
+        lifetime_seconds=3600,
+    )
 
 
 auth_backend = AuthenticationBackend(

@@ -1,10 +1,12 @@
 import hashlib
 import io
+import logging
 import uuid
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 from sqlalchemy import delete, select
@@ -21,11 +23,17 @@ from ..models.organization import Membership, MembershipRole
 from ..models.user import User
 from ..schemas.document import DocumentRead
 from ..schemas.document_page import DocumentPageRead
+from ..storage import (
+    StorageError,
+    StorageObjectNotFound,
+    get_document_storage,
+)
 
 router = APIRouter(
     prefix="/organizations/{organization_id}/contracts/{contract_id}/documents",
     tags=["documents"],
 )
+logger = logging.getLogger(__name__)
 
 
 def require_edit_role(membership: Membership) -> None:
@@ -120,13 +128,15 @@ async def upload_document(
         )
 
     digest = hashlib.sha256(content).hexdigest()
-    storage_root = Path(settings.document_storage_dir).resolve()
-    tenant_root = storage_root / str(organization_id) / str(contract_id)
-    tenant_root.mkdir(parents=True, exist_ok=True)
-
     storage_key = f"{organization_id}/{contract_id}/{uuid.uuid4()}.pdf"
-    storage_path = storage_root / storage_key
-    storage_path.write_bytes(content)
+    storage = get_document_storage(settings)
+    try:
+        await storage.upload(storage_key, content)
+    except (StorageError, OSError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Document storage is unavailable",
+        ) from exc
 
     document = Document(
         organization_id=organization_id,
@@ -146,7 +156,10 @@ async def upload_document(
         await session.commit()
     except Exception:
         await session.rollback()
-        storage_path.unlink(missing_ok=True)
+        try:
+            await storage.delete(storage_key)
+        except (StorageError, OSError):
+            logger.exception("Could not remove an uploaded PDF after database failure")
         raise
 
     await session.refresh(document)
@@ -203,7 +216,7 @@ async def download_document(
     document_id: uuid.UUID,
     session: AsyncSession = Depends(get_db_session),
     membership: Membership = Depends(require_membership),
-) -> FileResponse:
+) -> Response:
     document = await session.scalar(
         select(Document).where(
             Document.id == document_id,
@@ -217,13 +230,15 @@ async def download_document(
             status_code=status.HTTP_404_NOT_FOUND, detail="Document not found"
         )
 
-    path = Path(get_settings().document_storage_dir).resolve() / document.storage_key
-    if not path.is_file():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Document content not found"
-        )
-    return FileResponse(
-        path, media_type="application/pdf", filename=document.original_filename
+    content = await read_document_content(document.storage_key)
+    return Response(
+        content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename*=UTF-8''{quote(document.original_filename)}"
+            )
+        },
     )
 
 
@@ -249,14 +264,9 @@ async def extract_document_pages(
             status_code=status.HTTP_404_NOT_FOUND, detail="Document not found"
         )
 
-    path = Path(get_settings().document_storage_dir).resolve() / document.storage_key
-    if not path.is_file():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Document content not found"
-        )
-
     try:
-        reader = PdfReader(str(path), strict=True)
+        content = await read_document_content(document.storage_key)
+        reader = PdfReader(io.BytesIO(content), strict=True)
         extracted_pages: list[DocumentPage] = []
 
         await session.execute(
@@ -306,3 +316,18 @@ async def list_document_pages(
         .order_by(DocumentPage.page_number.asc())
     )
     return list(result.scalars().all())
+
+
+async def read_document_content(storage_key: str) -> bytes:
+    try:
+        return await get_document_storage().download(storage_key)
+    except StorageObjectNotFound as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document content not found",
+        ) from exc
+    except (StorageError, OSError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Document storage is unavailable",
+        ) from exc

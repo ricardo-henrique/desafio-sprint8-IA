@@ -1,27 +1,37 @@
 from contextlib import asynccontextmanager
+import logging
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from secure import ContentSecurityPolicy, Secure
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from .core.config import get_settings
-from .db.base import Base
 from .db.session import engine
-from .models import User
 from .routes import analyses, auth, contracts, documents, knowledge, organizations
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
+    settings.ensure_credentials_configured()
+    async with engine.connect() as connection:
+        await connection.execute(text("SELECT 1"))
     yield
     await engine.dispose()
 
 
-app = FastAPI(title="Analisador de Contratos", lifespan=lifespan)
+docs_enabled = settings.app_env != "production"
+app = FastAPI(
+    title="Analisador de Contratos",
+    lifespan=lifespan,
+    docs_url="/docs" if docs_enabled else None,
+    redoc_url="/redoc" if docs_enabled else None,
+    openapi_url="/openapi.json" if docs_enabled else None,
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -72,3 +82,17 @@ app.include_router(analyses.router, prefix="/api/v1")
 @app.get("/health/live")
 def health_live():
     return {"status": "ok"}
+
+
+@app.get("/health/ready")
+async def health_ready():
+    try:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+    except SQLAlchemyError as exc:
+        logger.exception("Database readiness check failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is unavailable",
+        ) from exc
+    return {"status": "ready"}

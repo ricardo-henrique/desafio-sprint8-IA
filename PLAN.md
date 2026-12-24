@@ -10,13 +10,13 @@ Implementado até agora:
 - FastAPI com documentação, CORS e health checks.
 - FastAPI Users com registro, login, JWT e usuário ativo.
 - Configuração por ambiente com Pydantic Settings.
-- SQLAlchemy assíncrono com SQLite para desenvolvimento.
+- SQLAlchemy assíncrono com PostgreSQL gerenciado pelo Supabase.
 - Organizações, memberships e papéis.
 - Contratos vinculados a organizações e usuários.
 - Isolamento por tenant em organizações e contratos.
 - Upload seguro de PDFs.
 - Validação de tipo, tamanho, páginas e conteúdo PDF.
-- Hash SHA-256 e armazenamento local segregado por tenant.
+- Hash SHA-256 e armazenamento de PDFs em bucket privado do Supabase por tenant.
 - Extração textual por página com pypdf.
 - Pseudonimização básica de CPF, CNPJ, email, telefone e endereço.
 - Base jurídica com documentos, versões e chunks.
@@ -53,8 +53,8 @@ O MVP inicial trabalha com o ordenamento jurídico brasileiro em português.
 Browser
   -> Next.js App Router
   -> FastAPI API
-  -> PostgreSQL ou SQLite de desenvolvimento
-  -> Object storage ou storage local inicial
+  -> PostgreSQL no Supabase
+  -> Supabase Storage privado
   -> Fila persistente de jobs
   -> Worker de análise
   -> Pseudonimização
@@ -524,10 +524,10 @@ Próximos itens:
 
 ### Fase 6 - Produção
 
-Status: não iniciada.
+Status: parcialmente iniciada; PostgreSQL e Supabase Storage estão disponíveis como opções, mas a implantação e o hardening de produção ainda não foram feitos.
 
-- PostgreSQL gerenciado.
-- Object storage.
+- Provisionar e validar PostgreSQL gerenciado no ambiente de produção.
+- Provisionar bucket privado do Supabase Storage e configurar retenção e políticas operacionais.
 - Fila gerenciada.
 - pgvector ou vector store separado.
 - Deploy frontend/backend.
@@ -542,10 +542,10 @@ Status: não iniciada.
 
 Antes da produção, decidir:
 
-- PostgreSQL gerenciado versus infraestrutura própria.
+- PostgreSQL gerenciado via Supabase versus infraestrutura própria.
 - pgvector versus vector store separado.
 - Redis/Celery versus fila gerenciada.
-- Storage local versus S3 compatível.
+- Supabase Storage versus S3 compatível.
 - Proveniente e versão estável do Gemini.
 - Estratégia de OCR.
 - Estratégia de embeddings.

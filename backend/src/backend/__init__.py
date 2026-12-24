@@ -1,5 +1,15 @@
+import os
+
 import uvicorn
+
+from .core.config import get_settings
 
 
 def main() -> None:
-    uvicorn.run("backend.app:app", host="0.0.0.0", port=8000, reload=True)
+    settings = get_settings()
+    uvicorn.run(
+        "backend.app:app",
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", "8000")),
+        reload=settings.app_env == "development",
+    )
