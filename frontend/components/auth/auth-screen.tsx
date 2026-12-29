@@ -6,6 +6,17 @@ import { type FormEvent, useState } from "react";
 import { TermsOfServiceDialog } from "@/components/auth/terms-of-service-dialog";
 import { api } from "@/lib/api";
 
+function messageForAuthError(mode: "login" | "register", caught: unknown) {
+  const raw = caught instanceof Error ? caught.message : "";
+  if (
+    mode === "login" &&
+    (raw === "LOGIN_BAD_CREDENTIALS" || raw === "Erro 400" || raw === "Erro 401")
+  ) {
+    return "E-mail ou senha incorretos.";
+  }
+  return raw || "Não foi possível autenticar.";
+}
+
 export function AuthScreen({ mode }: { mode: "login" | "register" }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -25,11 +36,7 @@ export function AuthScreen({ mode }: { mode: "login" | "register" }) {
       await api.login(email, password);
       router.replace("/");
     } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Não foi possível autenticar.",
-      );
+      setError(messageForAuthError(mode, caught));
     } finally {
       setSubmitting(false);
     }
