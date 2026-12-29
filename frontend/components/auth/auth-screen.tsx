@@ -1,19 +1,23 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useState } from "react";
+import { TermsOfServiceDialog } from "@/components/auth/terms-of-service-dialog";
 import { api } from "@/lib/api";
 
 export function AuthScreen({ mode }: { mode: "login" | "register" }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const canSubmit = mode === "login" || acceptedTerms;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!canSubmit) return;
     setError(null);
     setSubmitting(true);
     try {
@@ -92,9 +96,26 @@ export function AuthScreen({ mode }: { mode: "login" | "register" }) {
               className="mt-2 h-11 w-full rounded-md border border-border bg-background px-3 outline-none focus:ring-2 focus:ring-ring"
             />
           </label>
+          {mode === "register" && (
+            <div className="mt-4 flex items-start gap-2 text-sm">
+              <input
+                id="accept-terms"
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={(event) => setAcceptedTerms(event.target.checked)}
+                className="mt-0.5 size-4 accent-[#17231d]"
+              />
+              <span className="leading-5">
+                <label htmlFor="accept-terms" className="cursor-pointer">
+                  Li e aceito os{" "}
+                </label>
+                <TermsOfServiceDialog />.
+              </span>
+            </div>
+          )}
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || !canSubmit}
             className="mt-6 h-11 w-full rounded-md bg-[#17231d] text-sm font-semibold text-white hover:bg-[#26382f] disabled:opacity-40"
           >
             {submitting
